@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export type Protocol = {
   slug: string; name: string; category: string | null; chains: string[];
   tvl_usd: number; change_7d: number | null; listed_at: string | null;
@@ -21,10 +23,13 @@ export function family(p: Protocol) {
     .replace(/[^a-z0-9]/g, '') || p.slug;
 }
 
-function bucket(group: string, salt: string, count: number) {
-  let hash = 2166136261;
-  for (const char of salt + ':' + group) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-  return (hash >>> 0) % count;
+function partition(sample: Observation[], salt: string, count: number) {
+  const groups = [...new Set(sample.map(row => row.group))];
+  const ordered = groups.map(group => ({
+    group, key: createHash('sha256').update(salt + ':' + group).digest('hex'),
+  })).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const assignments = new Map(ordered.map(({ group }, index) => [group, index % count]));
+  return (row: Observation) => assignments.get(row.group);
 }
 
 export function age(p: Protocol, asOf: string) {
@@ -99,10 +104,11 @@ const models = ['Global median multiple', 'Shrunk category median', 'Huber ridge
 const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 
 function select(train: Observation[]) {
+  const assigned = partition(train, 'model-selection', 4);
   const scores = models.map(model => {
     const errors: number[] = [];
     for (let fold = 0; fold < 4; fold++) {
-      const held = (row: Observation) => bucket(row.group, 'selection', 4) === fold;
+      const held = (row: Observation) => assigned(row) === fold;
       const fitting = train.filter(row => !held(row));
       if (!fitting.length) continue;
       const predict = fit(fitting, model);
@@ -114,7 +120,8 @@ function select(train: Observation[]) {
 }
 
 function calibrate(sample: Observation[], salt: string) {
-  const held = (row: Observation) => bucket(row.group, salt, 4) === 0;
+  const assigned = partition(sample, salt, 4);
+  const held = (row: Observation) => assigned(row) === 0;
   const train = sample.filter(row => !held(row));
   const calibration = sample.filter(held);
   const model = select(train);
@@ -130,32 +137,56 @@ function calibrate(sample: Observation[], salt: string) {
   return { model, predict, radius: errors[index] ?? null, fitCount: train.length, calibrationCount: errors.length, train };
 }
 
+function evaluate(sample: Observation[], seed: string) {
+  const errors: number[] = [];
+  const baseline: number[] = [];
+  const hits: number[] = [];
+  const radii: number[] = [];
+  const families = new Map<string, number>();
+  const folds: { tested: number; covered: number; calibrationFamilies: number }[] = [];
+  if (new Set(sample.map(row => row.group)).size >= 20) {
+    const assigned = partition(sample, seed, 5);
+    for (let fold = 0; fold < 5; fold++) {
+      const held = (row: Observation) => assigned(row) === fold;
+      const train = sample.filter(row => !held(row));
+      const fitted = calibrate(train, seed + ':calibration:' + fold);
+      const naive = fit(train, models[0]);
+      const test = sample.filter(held);
+      let covered = 0;
+      for (const row of test) {
+        const error = Math.abs(row.y - fitted.predict(row));
+        errors.push(error);
+        baseline.push(Math.abs(row.y - naive(row)));
+        if (fitted.radius === null) continue;
+        const hit = Number(error <= fitted.radius);
+        hits.push(hit);
+        covered += hit;
+        radii.push(fitted.radius);
+        families.set(row.group, Math.min(families.get(row.group) ?? 1, hit));
+      }
+      folds.push({ tested: test.length, covered, calibrationFamilies: fitted.calibrationCount });
+    }
+  }
+  return {
+    tested: errors.length, intervalTested: hits.length, mae: mean(errors),
+    baselineMae: mean(baseline), coverage: mean(hits),
+    familyCoverage: mean([...families.values()]), familiesTested: families.size,
+    medianFactor: radii.length ? Math.exp(median(radii)) : null, folds,
+  };
+}
+
 export function valuation(snapshot: Snapshot) {
   const peers = snapshot.protocols.filter(p => p.tvl_usd > 0 && (p.mcap_usd ?? 0) > 0 &&
     (p.symbol || p.gecko_id) && !['CEX', 'Canonical Bridge', 'Stablecoin Wrapper'].includes(p.category ?? ''));
   const sample = peers.map(p => observe(p, snapshot.as_of));
-  const errors: number[] = [];
-  const baseline: number[] = [];
-  const hits: number[] = [];
-  if (new Set(sample.map(row => row.group)).size >= 20) {
-    for (let fold = 0; fold < 5; fold++) {
-      const held = (row: Observation) => bucket(row.group, 'outer', 5) === fold;
-      const train = sample.filter(row => !held(row));
-      const fitted = calibrate(train, 'outer-calibration');
-      const naive = fit(train, models[0]);
-      for (const row of sample.filter(held)) {
-        const error = Math.abs(row.y - fitted.predict(row));
-        errors.push(error);
-        baseline.push(Math.abs(row.y - naive(row)));
-        if (fitted.radius !== null) hits.push(Number(error <= fitted.radius));
-      }
-    }
-  }
-  const final = calibrate(sample, 'final-calibration');
+  const primary = evaluate(sample, 'audit-primary');
+  const sensitivity = ['audit-1', 'audit-2', 'audit-3', 'audit-4', 'audit-5']
+    .map(seed => ({ seed, ...evaluate(sample, seed) }));
+  const final = calibrate(sample, 'deployment-calibration');
   const validation = {
-    peers: sample.length, tested: errors.length, intervalTested: hits.length, mae: mean(errors),
-    baselineMae: mean(baseline), coverage: mean(hits), model: final.model,
+    peers: sample.length, ...primary, sensitivity, model: final.model,
     fitting: final.fitCount, calibrationFamilies: final.calibrationCount,
+    finalFactor: final.radius === null ? null : Math.exp(final.radius),
   };
   const usd = (logMultiple: number, tvl: number) => clamp(Math.round(Math.exp(logMultiple) * tvl), 1, 1e14);
   function estimate(p: Protocol) {
@@ -163,10 +194,23 @@ export function valuation(snapshot: Snapshot) {
     const point = final.predict(row);
     const categoryPeers = final.train.filter(peer => peer.category === row.category).length;
     const sizes = final.train.map(peer => peer.x[1]);
+    const reference = { ...row, category: '', x: [1, 0, 0, 0, 0, 0] };
+    const sizeOnly = { ...reference, x: [1, row.x[1], 0, 0, 0, 0] };
+    const sizeAndMomentum = { ...sizeOnly, x: [1, row.x[1], row.x[2], 0, row.x[4], 0] };
+    const beforeCategory = { ...row, category: '' };
+    const factors = [reference, sizeOnly, sizeAndMomentum, beforeCategory, row]
+      .map(candidate => final.predict(candidate));
     return {
       implied_value_usd: usd(point, p.tvl_usd),
       low: final.radius === null ? null : usd(point - final.radius, p.tvl_usd),
       high: final.radius === null ? null : usd(point + final.radius, p.tvl_usd),
+      factors: {
+        reference: Math.exp(factors[0]),
+        size: Math.exp(factors[1] - factors[0]),
+        momentum: Math.exp(factors[2] - factors[1]),
+        tracking: Math.exp(factors[3] - factors[2]),
+        category: Math.exp(factors[4] - factors[3]),
+      },
       categoryPeers,
       sizeOutside: row.x[1] < Math.min(...sizes) || row.x[1] > Math.max(...sizes),
     };

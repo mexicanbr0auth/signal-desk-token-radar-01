@@ -36,11 +36,11 @@
 </section>
 <section id="live" hidden><div class="tabletop"><div><h2>Recorded tokens</h2><p>Snapshot market caps · excluded from candidate ranking</p></div></div><div class="table-scroll"><table><thead><tr><th>Protocol</th><th>Category</th><th>Market cap</th><th>TVL</th></tr></thead><tbody id="liveRows"></tbody></table></div></section>
 <section id="method" class="method" hidden>
-  <h2>Model & validation</h2><p id="summary"></p>
+  <h2>Model & validation</h2><p id="summary"></p><p id="sensitivity"></p>
   <div class="method-grid">
     <article><h3>What the estimate measures</h3><p>TVL × exp(predicted log market-cap / TVL). The peer set contains protocols with a recorded token and positive market cap, excluding exchanges, canonical bridges and stablecoin wrappers. Estimates assume the snapshot profile persists at a hypothetical launch. Launch timing, fully diluted valuation, token supply and airdrop eligibility are outside the model.</p></article>
     <article><h3>How the model is selected</h3><p>Four grouped folds compare a global median multiple, a shrunk category median and Huber ridge on mean absolute log error. Ridge uses log TVL, compressed 7-day TVL change, time since first tracking, category and missingness flags. Category effects are regularized toward the global fit. Family groups use CoinGecko ID or normalized names when absent.</p></article>
-    <article><h3>How the band is calibrated</h3><p>Separate calibration families supply maximum absolute log residuals per family. The finite-sample 80% split-conformal quantile is applied symmetrically on the log scale. The coverage target assumes comparable families and exchangeability. Sparse categories and out-of-range TVL indicate weak transfer support.</p></article>
+    <article><h3>How the band is calibrated</h3><p>Families are ordered by SHA-256 and assigned round-robin to balance fold sizes. Separate calibration families supply maximum absolute log residuals per family. The finite-sample 80% split-conformal quantile is applied symmetrically on the log scale. The coverage target assumes comparable families and exchangeability. Sparse categories and out-of-range TVL indicate weak transfer support.</p></article>
     <article><h3>What the holdout measured</h3><p>Five outer folds hold out whole families before model selection and calibration. Coverage is reported per held-out peer. The single DefiLlama snapshot allows a cross-sectional test on observed tokens. It cannot validate historical launch valuations, measure future coverage or resolve missing token records and selection bias.</p></article>
   </div>
 </section>

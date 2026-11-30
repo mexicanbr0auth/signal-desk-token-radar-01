@@ -6,7 +6,9 @@ const tokenEvidence = (p: Protocol) => Boolean(p.gecko_id || p.symbol || (p.mcap
 
 function action(p: Protocol) {
   const category = p.category ?? '';
-  if (/Curator|Allocator|Yield|Basis|CeDeFi/i.test(category)) return 'Rehearse a vault deposit and full redemption. Record asset exposure, manager, share price, fees and withdrawal queue.';
+  if (/Basis/i.test(category)) return 'Model the spot and hedge legs on paper. Stress funding reversal, margin needs and a delayed unwind before marking net results.';
+  if (/Prediction Market/i.test(category)) return 'Replay an order and cancellation on paper. Check settlement rules, resolution source, quote depth and whether a simulated exit fills.';
+  if (/Curator|Allocator|Yield|CeDeFi/i.test(category)) return 'Rehearse a vault deposit and full redemption. Record asset exposure, manager, share price, fees and withdrawal queue.';
   if (/Lending|Collateral|CDP/i.test(category)) return 'Rehearse supplying an eligible asset and withdrawing it. Keep borrowing, leverage and liquidation exposure at zero.';
   if (/Dex|Deriv/i.test(category)) return 'Replay a small spot swap and its unwind in a local simulator. Record price impact, fees and route. Skip leverage and LP exposure.';
   if (/RWA|Insurance/i.test(category)) return 'Trace eligibility, underlying exposure, custody and redemption terms on paper. End the exercise if terms are gated or unclear.';
@@ -24,7 +26,8 @@ function farm(p: Protocol, days: number | null) {
     'Day 0 · Verify the official app, contracts, supported assets, permissions and an exit route for ' + p.name + '. Snapshot networks: ' + chain + '.',
     'Day 0 · ' + action(p) + ' Use a virtual $' + principal + ' position and $' + fee + ' round-trip fee allowance.',
     'Days 1–' + hold + ' · Log daily position marks, fee changes and exit availability. Stop if the marked loss reaches 5%, fees breach the allowance or the exit is unclear.',
-    'Day ' + hold + ' · Simulate a full unwind and record net proceeds. Count rewards as $0 until official terms establish eligibility and value.',
+    'Day ' + hold + ' · Simulate a full unwind and record net proceeds. At this fee allowance, gross performance must reach ' +
+      (100 * fee / principal).toFixed(1) + '% to break even. Use $0 rewards in the scenario.',
   ];
   return { steps, principal, hold, fee, scenarios: [-0.05, 0, 0.05].map(move => Math.round((principal * move - fee) * 100) / 100) };
 }

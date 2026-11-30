@@ -7,6 +7,7 @@ const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'U
 const usd = value => value == null ? '—' : '$' + compact.format(value);
 const pct = value => value == null ? '—' : (100 * value).toFixed(1) + '%';
 const growth = value => value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(1) + '%';
+const factor = value => value.toFixed(2) + '×';
 const band = row => row.low == null ? 'Unavailable' : usd(row.low) + ' – ' + usd(row.high);
 const peerNote = row => row.sizeOutside ? 'TVL extrapolation' : row.categoryPeers < 4 ? 'Sparse · ' + row.categoryPeers : row.categoryPeers + ' fit peers';
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -26,6 +27,11 @@ select('mae').textContent = model.mae?.toFixed(2) ?? '—';
 select('baseline').textContent = model.baselineMae == null ? 'Holdout unavailable' : 'Global multiple baseline ' + model.baselineMae.toFixed(2);
 select('coverage').textContent = pct(model.coverage);
 select('target').textContent = model.intervalTested ? '80% nominal · ' + model.intervalTested + ' held-out peers' : 'Holdout unavailable';
+const repeatCoverage = model.sensitivity.map(repeat => repeat.coverage).filter(value => value !== null);
+select('sensitivity').textContent = repeatCoverage.length ?
+  'Five alternate grouped partitions: ' + pct(Math.min(...repeatCoverage)) + '–' + pct(Math.max(...repeatCoverage)) +
+  ' coverage. They reuse the same peers. Final band half-width: ' + (model.finalFactor === null ? 'unavailable' : factor(model.finalFactor)) + '.' :
+  'Repeated coverage is unavailable.';
 select('summary').textContent = model.model + ' selected for this snapshot. ' + model.fitting + ' fit peers, ' + model.calibrationFamilies + ' calibration families, ' + model.tested + ' outer holdout predictions.';
 
 function populate(id, values) {
@@ -74,13 +80,20 @@ function detail(row) {
     ['Tracked for', row.days == null ? 'Unreported' : row.days + ' days'],
     ['Networks', row.chains.join(' / ') || 'Unreported'], ['Peer support', peerNote(row)]
   ];
+  const drivers = [
+    ['Starting multiple', row.factors.reference], ['TVL size', row.factors.size],
+    ['7d change', row.factors.momentum], ['Tracking age', row.factors.tracking],
+    ['Category', row.factors.category]
+  ];
   select('detailBody').innerHTML =
     '<div class="detail-head"><div><p class="eyebrow">RANK ' + row.rank + ' / ' + radar.rows.length + ' · ' + (row.watch ? 'WATCHLIST' : 'EXPANDED UNIVERSE') +
     '</p><h2 id="detailTitle">' + escape(row.name) + '</h2><p>' + escape(row.category) + '</p></div><form method="dialog"><button class="outline">Close</button></form></div>' +
     '<div class="detail-grid"><article class="detail-panel"><h3>Conditional circulating cap</h3><p class="price">' + usd(row.implied_value_usd) +
     '</p><p class="muted">80% nominal peer band · ' + band(row) + '</p><dl>' +
     facts.map(([label,value]) => '<dt>' + label + '</dt><dd>' + escape(value) + '</dd>').join('') +
-    '</dl><p class="notice">Held-out peer coverage ' + pct(model.coverage) + '. Launch coverage is unknown.</p></article>' +
+    '</dl><div class="drivers"><h3>Market cap / TVL decomposition</h3><p class="muted">Multiply the starting multiple by each adjustment.</p><dl>' +
+    drivers.map(([label, value]) => '<dt>' + label + '</dt><dd>' + factor(value) + '</dd>').join('') +
+    '</dl></div><p class="notice">Held-out peer coverage ' + pct(model.coverage) + '. Launch coverage is unknown.</p></article>' +
     '<article class="detail-panel"><h3>Paper farming plan</h3><p class="muted">' + usd(simulation.principal) + ' virtual principal · ' + usd(simulation.fee) +
     ' fee scenario · ' + simulation.hold + ' days</p><ol class="steps">' + row.farm_steps.map(step => {
       const [when, content] = step.split(' · ');
