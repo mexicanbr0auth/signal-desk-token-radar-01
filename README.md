@@ -25,3 +25,7 @@ On the sealed snapshot the model evaluated 111 held-out peers and achieved mean 
 ## Farming simulations
 
 Plans rehearse a category-specific action, monitor a virtual position and simulate a full exit. The three net P/L scenarios combine the virtual principal with a −5%, flat or +5% mark and subtract a fixed round-trip fee assumption. Rewards are valued at zero throughout the simulations.
+
+## Identity and eligibility
+
+All 40 official watchlist records remain in the board. Seven receive visible identity-review notes. Expansion is restricted to below-floor records and excludes product and campaign labels, related records with token evidence, and repeat launch identities found in the sealed data. The representative uses its own TVL. The eligibility tab displays the decisions and links them to related snapshot slugs. Parent identifiers are absent from the sealed fields.

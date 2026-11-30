@@ -1,8 +1,7 @@
 import { age, valuation } from './model.ts';
 import type { Protocol, Snapshot } from './model.ts';
 
-const excluded = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
-const tokenEvidence = (p: Protocol) => Boolean(p.gecko_id || p.symbol || (p.mcap_usd ?? 0) > 0);
+import { screenCandidates, tokenEvidence } from './eligibility.ts';
 
 function action(p: Protocol) {
   const category = p.category ?? '';
@@ -35,15 +34,13 @@ function farm(p: Protocol, days: number | null) {
 export function buildRadar(snapshot: Snapshot) {
   const watch = new Set(snapshot.watchlist);
   const { validation, estimate } = valuation(snapshot);
-  const candidates = snapshot.protocols.filter(p => watch.has(p.slug) || (!tokenEvidence(p) &&
-    !excluded.has(p.category ?? '') && !/\b(wrapped|staked|staking)\b|\s(v\d+(\.\d+)?|\d+\.\d+)$/i.test(p.name) &&
-    !/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i.test(p.name)));
-  const rows = candidates.map(p => {
+  const screening = screenCandidates(snapshot);
+  const rows = screening.retained.map(p => {
     const days = age(p, snapshot.as_of);
     const simulation = farm(p, days);
     return {
       slug: p.slug, name: p.name, category: p.category ?? 'Unclassified', chains: p.chains,
-      watch: watch.has(p.slug), tvl: p.tvl_usd, growth: p.change_7d, days,
+      watch: watch.has(p.slug), identity: screening.identity(p), tvl: p.tvl_usd, growth: p.change_7d, days,
       ...estimate(p), farm_steps: simulation.steps,
       simulation: { principal: simulation.principal, hold: simulation.hold, fee: simulation.fee, scenarios: simulation.scenarios },
     };
@@ -54,5 +51,5 @@ export function buildRadar(snapshot: Snapshot) {
   }
   const live = snapshot.protocols.filter(tokenEvidence).sort((a, b) => (b.mcap_usd ?? -1) - (a.mcap_usd ?? -1))
     .map(p => ({ name: p.name, slug: p.slug, category: p.category ?? 'Unclassified', cap: p.mcap_usd, tvl: p.tvl_usd }));
-  return { asOf: snapshot.as_of, floor: snapshot.floor_usd, watchlist: watch.size, rows, live, validation };
+  return { asOf: snapshot.as_of, floor: snapshot.floor_usd, watchlist: watch.size, rows, live, validation, screening: screening.records };
 }

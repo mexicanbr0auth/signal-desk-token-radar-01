@@ -46,7 +46,7 @@ function render() {
   const terms = query.trim().toLowerCase().split(/\s+/);
   const rows = radar.rows.filter(row =>
     (!category || row.category === category) && (!chain || row.chains.includes(chain)) &&
-    (!universe || row.watch === (universe === 'watch')) &&
+    (!universe || (universe === 'review' ? row.identity.status === 'Review identity' : row.watch === (universe === 'watch'))) &&
     terms.every(term => [row.name,row.slug,row.category,...row.chains].join(' ').toLowerCase().includes(term)));
   rows.sort((a, b) => {
     if (a[sort] == null || b[sort] == null) return Number(a[sort] == null) - Number(b[sort] == null) || a.rank - b.rank;
@@ -58,7 +58,7 @@ function render() {
   select('result').textContent = rows.length + ' of ' + radar.rows.length + ' protocols · select a protocol for its valuation and plan';
   select('rows').innerHTML = rows.slice(page * pageSize, (page + 1) * pageSize).map(row =>
     '<tr><td class="number">' + String(row.rank).padStart(2,'0') + '</td><td><button class="protocol" data-rank="' + row.rank + '">' + escape(row.name) +
-    '</button>' + (row.watch ? '<span class="pill">WATCH</span>' : '') + '<span class="protocol-meta">' + escape(row.category) +
+    '</button>' + (row.watch ? '<span class="pill' + (row.identity.status === 'Review identity' ? ' review' : '') + '">' + (row.identity.status === 'Review identity' ? 'REVIEW' : 'WATCH') + '</span>' : '') + '<span class="protocol-meta">' + escape(row.category) +
     '</span></td><td class="number value">' + usd(row.implied_value_usd) + '</td><td class="number">' + band(row) + '</td><td class="number">' + usd(row.tvl) +
     '</td><td class="number ' + (row.growth > 0 ? 'positive' : row.growth < 0 ? 'negative' : '') + '">' + growth(row.growth) +
     '</td><td class="' + (row.categoryPeers < 4 || row.sizeOutside ? 'limited' : 'muted') + '">' + peerNote(row) + '</td></tr>'
@@ -86,12 +86,12 @@ function detail(row) {
     ['Category', row.factors.category]
   ];
   select('detailBody').innerHTML =
-    '<div class="detail-head"><div><p class="eyebrow">RANK ' + row.rank + ' / ' + radar.rows.length + ' · ' + (row.watch ? 'WATCHLIST' : 'EXPANDED UNIVERSE') +
+    '<div class="detail-head"><div><p class="eyebrow">RANK ' + row.rank + ' / ' + radar.rows.length + ' · ' + escape(row.identity.status.toUpperCase()) +
     '</p><h2 id="detailTitle">' + escape(row.name) + '</h2><p>' + escape(row.category) + '</p></div><form method="dialog"><button class="outline">Close</button></form></div>' +
     '<div class="detail-grid"><article class="detail-panel"><h3>Conditional circulating cap</h3><p class="price">' + usd(row.implied_value_usd) +
     '</p><p class="muted">80% nominal peer band · ' + band(row) + '</p><dl>' +
     facts.map(([label,value]) => '<dt>' + label + '</dt><dd>' + escape(value) + '</dd>').join('') +
-    '</dl><div class="drivers"><h3>Market cap / TVL decomposition</h3><p class="muted">Multiply the starting multiple by each adjustment.</p><dl>' +
+    '</dl><p class="identity-note muted">' + escape(row.identity.note) + '</p><div class="drivers"><h3>Market cap / TVL decomposition</h3><p class="muted">Multiply the starting multiple by each adjustment.</p><dl>' +
     drivers.map(([label, value]) => '<dt>' + label + '</dt><dd>' + factor(value) + '</dd>').join('') +
     '</dl></div><p class="notice">Held-out peer coverage ' + pct(model.coverage) + '. Launch coverage is unknown.</p></article>' +
     '<article class="detail-panel"><h3>Paper farming plan</h3><p class="muted">' + usd(simulation.principal) + ' virtual principal · ' + usd(simulation.fee) +
@@ -125,6 +125,22 @@ document.querySelectorAll('[data-view]').forEach(button => button.addEventListen
     select(tab.dataset.view).hidden = !active;
   });
 }));
+const reviewRows = radar.rows.filter(row => row.identity.status === 'Review identity');
+select('identityReview').innerHTML = reviewRows.map(row => '<li><strong>' + escape(row.name) + '</strong> — ' + escape(row.identity.note) + '</li>').join('');
+const counts = new Map();
+for (const row of radar.screening) counts.set(row.reason, (counts.get(row.reason) ?? 0) + 1);
+select('exclusionCounts').textContent = [...counts].map(([reason, count]) => count + ' · ' + reason).join(' / ');
+function renderScreening() {
+  const query = select('screenSearch').value.trim().toLowerCase();
+  const matches = radar.screening.filter(row => row.slug.includes(query) || row.related?.includes(query));
+  select('screenResults').innerHTML = matches.slice(0, 8).map(row =>
+    '<li><strong>' + escape(row.slug) + '</strong> — ' + escape(row.reason) +
+    (row.related ? ' (' + escape(row.related) + ')' : '') + '</li>').join('');
+  select('screenCount').textContent = 'Showing ' + Math.min(8, matches.length) + ' of ' + matches.length + ' screened records.';
+}
+select('screenSearch').addEventListener('input', renderScreening);
+renderScreening();
+
 select('liveRows').innerHTML = radar.live.map(row => '<tr><td>' + escape(row.name) + '</td><td>' + escape(row.category) +
   '</td><td class="number">' + usd(row.cap) + '</td><td class="number">' + usd(row.tvl) + '</td></tr>').join('');
 render();

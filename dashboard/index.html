@@ -21,13 +21,13 @@
   <div><p>HELD-OUT LOG ERROR</p><strong id="mae"></strong><small id="baseline"></small></div>
   <div><p>HELD-OUT BAND COVERAGE</p><strong id="coverage"></strong><small id="target"></small></div>
 </section>
-<nav aria-label="Radar views"><button data-view="board" aria-pressed="true">Ranked board</button><button data-view="live" aria-pressed="false">Recorded tokens</button><button data-view="method" aria-pressed="false">Model & validation</button></nav>
+<nav aria-label="Radar views"><button data-view="board" aria-pressed="true">Ranked board</button><button data-view="live" aria-pressed="false">Recorded tokens</button><button data-view="eligibility" aria-pressed="false">Eligibility</button><button data-view="method" aria-pressed="false">Model & validation</button></nav>
 <section id="board">
   <div class="controls">
     <label class="search">Search<input id="search" type="search" placeholder="Protocol, category or chain"></label>
     <label>Category<select id="category"><option value="">All categories</option></select></label>
     <label>Network<select id="chain"><option value="">All networks</option></select></label>
-    <label>Universe<select id="universe"><option value="">All candidates</option><option value="watch">Watchlist</option><option value="expanded">Expanded universe</option></select></label>
+    <label>Universe<select id="universe"><option value="">All candidates</option><option value="watch">Watchlist</option><option value="expanded">Screened expansion</option><option value="review">Watchlist identity review</option></select></label>
     <button id="clear" class="outline">Reset</button>
   </div>
   <div class="tabletop"><div><h2>Candidate board</h2><p id="result" aria-live="polite"></p></div><span class="legend"><i></i> 80% nominal peer band · USD</span></div>
@@ -35,6 +35,14 @@
   <div class="pager"><button id="prev" class="outline">Previous</button><span id="page"></span><button id="next" class="outline">Next</button></div>
 </section>
 <section id="live" hidden><div class="tabletop"><div><h2>Recorded tokens</h2><p>Snapshot market caps · excluded from candidate ranking</p></div></div><div class="table-scroll"><table><thead><tr><th>Protocol</th><th>Category</th><th>Market cap</th><th>TVL</th></tr></thead><tbody id="liveRows"></tbody></table></div></section>
+<section id="eligibility" class="method" hidden>
+  <h2>Identity and eligibility</h2>
+  <p>Every official watchlist slug is retained. Expansion is limited to below-floor candidates. We screen out product and campaign records, token evidence on related snapshot rows, and duplicate launch identities. The sealed input omits parent links, so an association is evidence for screening rather than proof of shared token rights.</p>
+  <div class="method-grid">
+    <article><h3>Watchlist records to review</h3><ul id="identityReview"></ul></article>
+    <article><h3>Excluded expansion records</h3><p id="exclusionCounts"></p><label>Find a screened slug<input type="search" id="screenSearch" placeholder="Search by slug or related record"></label><ul id="screenResults"></ul><p id="screenCount" aria-live="polite"></p></article>
+  </div>
+</section>
 <section id="method" class="method" hidden>
   <h2>Model & validation</h2><p id="summary"></p><p id="sensitivity"></p>
   <div class="method-grid">
