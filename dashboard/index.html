@@ -6,6 +6,7 @@
 <title>Signal Desk · Token Launch Radar</title>
 <link rel="stylesheet" href="app.css">
 <script defer src="../data.js"></script>
+<script defer src="engine.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -13,38 +14,50 @@
 <main>
 <section class="hero">
   <div><p class="eyebrow">MARKET INTELLIGENCE / DEFI</p><h1>Token launch radar<span>.</span></h1><p class="intro">Conditional token valuations and simulated farming plans for protocols with no token recorded.</p></div>
-  <div class="telemetry" aria-hidden="true"><span></span><span></span><span></span><b></b></div>
+  <aside class="reconcile"><p class="eyebrow">SEALED UNIVERSE</p><strong id="reconciled"></strong><p id="laneCounts"></p><small id="parity"></small></aside>
 </section>
 <section class="metrics" aria-label="Snapshot metrics">
-  <div><p>RANKED PROTOCOLS</p><strong id="ranked"></strong><small>Candidate universe</small></div>
+  <div><p>NEWEST COHORT LOG ERROR</p><strong id="newest"></strong><small id="newestDetail"></small></div>
   <div><p>WATCHLIST COVERAGE</p><strong id="watch"></strong><small id="floor"></small></div>
   <div><p>HELD-OUT LOG ERROR</p><strong id="mae"></strong><small id="baseline"></small></div>
   <div><p>HELD-OUT BAND COVERAGE</p><strong id="coverage"></strong><small id="target"></small></div>
 </section>
-<nav aria-label="Radar views"><button data-view="board" aria-pressed="true">Ranked board</button><button data-view="live" aria-pressed="false">Recorded tokens</button><button data-view="eligibility" aria-pressed="false">Eligibility</button><button data-view="method" aria-pressed="false">Model & validation</button></nav>
+<nav aria-label="Radar views"><button data-view="board" aria-pressed="true">Ranked board</button><button data-view="compare" aria-pressed="false">Compare</button><button data-view="live" aria-pressed="false">Recorded tokens</button><button data-view="eligibility" aria-pressed="false">Eligibility</button><button data-view="method" aria-pressed="false">Model & validation</button></nav>
 <section id="board">
   <div class="controls">
     <label class="search">Search<input id="search" type="search" placeholder="Protocol, category or chain"></label>
     <label>Category<select id="category"><option value="">All categories</option></select></label>
     <label>Network<select id="chain"><option value="">All networks</option></select></label>
     <label>Universe<select id="universe"><option value="">All candidates</option><option value="watch">Watchlist</option><option value="expanded">Screened expansion</option><option value="review">Watchlist identity review</option></select></label>
+    <label>Screen<select id="support"><option value="">All evidence</option><option value="supported">4+ fitted category peers</option><option value="sparse">Sparse category</option><option value="review">Identity needs review</option><option value="positive">Nonnegative net in scenario</option></select></label>
     <button id="clear" class="outline">Reset</button>
   </div>
-  <div class="tabletop"><div><h2>Candidate board</h2><p id="result" aria-live="polite"></p></div><span class="legend"><i></i> 80% nominal peer band · USD</span></div>
-  <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col"><button data-sort="name">Protocol</button></th><th scope="col"><button data-sort="implied_value_usd">Implied cap</button></th><th scope="col">Peer band</th><th scope="col"><button data-sort="tvl">TVL</button></th><th scope="col"><button data-sort="growth">7d TVL</button></th><th scope="col">Peer support</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <div class="tabletop"><div><h2>Candidate board</h2><p id="result" aria-live="polite"></p></div><div class="board-scenario"><label for="boardReward">Gross reward scenario ($)</label><input id="boardReward" type="number" min="0" max="1000000" step="1" value="0"><span class="legend"><i></i> 80% nominal peer band</span></div></div>
+  <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col"><button data-sort="name">Protocol</button></th><th scope="col"><button data-sort="implied_value_usd">Implied cap</button></th><th scope="col">Peer band</th><th scope="col"><button data-sort="tvl">TVL</button></th><th scope="col"><button data-sort="growth">7d TVL</button></th><th scope="col"><button data-sort="categoryPeers">Fit peers</button></th><th scope="col"><button data-sort="farmCost">Break-even</button></th><th scope="col"><button data-sort="netPerHour">Net / hr</button></th></tr></thead><tbody id="rows"></tbody></table></div>
   <div class="pager"><button id="prev" class="outline">Previous</button><span id="page"></span><button id="next" class="outline">Next</button></div>
 </section>
 <section id="live" hidden><div class="tabletop"><div><h2>Recorded tokens</h2><p>Snapshot market caps · excluded from candidate ranking</p></div></div><div class="table-scroll"><table><thead><tr><th>Protocol</th><th>Category</th><th>Market cap</th><th>TVL</th></tr></thead><tbody id="liveRows"></tbody></table></div></section>
-<section id="eligibility" class="method" hidden>
-  <h2>Identity and eligibility</h2>
-  <p>Every official watchlist slug is retained. Expansion is limited to below-floor candidates. We screen out product and campaign records, token evidence on related snapshot rows, and duplicate launch identities. The sealed input omits parent links, so an association is evidence for screening rather than proof of shared token rights.</p>
-  <div class="method-grid">
-    <article><h3>Watchlist records to review</h3><ul id="identityReview"></ul></article>
-    <article><h3>Excluded expansion records</h3><p id="exclusionCounts"></p><label>Find a screened slug<input type="search" id="screenSearch" placeholder="Search by slug or related record"></label><ul id="screenResults"></ul><p id="screenCount" aria-live="polite"></p></article>
+<section id="compare" class="method" hidden>
+  <h2>Compare two protocols</h2><p>Compare conditional caps and farming costs at the same reward assumption.</p>
+  <div class="comparison-controls">
+    <label>First protocol<select id="compareA"></select></label><label>Second protocol<select id="compareB"></select></label>
+    <label>Gross reward scenario ($)<input id="compareReward" type="number" value="0" min="0" max="1000000"></label>
   </div>
+  <div id="comparison" aria-live="polite"></div>
+</section>
+<section id="eligibility" class="method" hidden>
+  <h2>Eligibility ledger</h2>
+  <p>Every sealed snapshot protocol appears once. Above-floor omissions stay out of expansion. Related records use visible evidence because parent links are absent.</p>
+  <div class="comparison-controls">
+    <label>Search<input type="search" id="screenSearch" placeholder="Name, slug or related protocol"></label>
+    <label>Lane<select id="lane"><option value="">All lanes</option><option>Watchlist</option><option>Ranked expansion</option><option>Recorded token</option><option>Set aside</option></select></label>
+    <label>Page<select id="ledgerPage"></select></label>
+  </div>
+  <p id="screenCount" aria-live="polite"></p>
+  <div class="table-scroll"><table><thead><tr><th>Protocol</th><th>Lane</th><th>Snapshot evidence or decision</th></tr></thead><tbody id="screenResults"></tbody></table></div>
 </section>
 <section id="method" class="method" hidden>
-  <h2>Model & validation</h2><p id="summary"></p><p id="sensitivity"></p>
+  <h2>Model & validation</h2><p id="summary"></p><p id="sensitivity"></p><div id="transfer"></div>
   <div class="method-grid">
     <article><h3>What the estimate measures</h3><p>TVL × exp(predicted log market-cap / TVL). The peer set contains protocols with a recorded token and positive market cap, excluding exchanges, canonical bridges and stablecoin wrappers. Estimates assume the snapshot profile persists at a hypothetical launch. Launch timing, fully diluted valuation, token supply and airdrop eligibility are outside the model.</p></article>
     <article><h3>How the model is selected</h3><p>Four grouped folds compare a global median multiple, a shrunk category median and Huber ridge on mean absolute log error. Ridge uses log TVL, compressed 7-day TVL change, time since first tracking, category and missingness flags. Category effects are regularized toward the global fit. Family groups use CoinGecko ID or normalized names when absent.</p></article>

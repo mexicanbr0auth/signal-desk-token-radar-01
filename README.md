@@ -29,3 +29,11 @@ Plans rehearse a category-specific action, monitor a virtual position and simula
 ## Identity and eligibility
 
 All 40 official watchlist records remain in the board. Seven receive visible identity-review notes. Expansion is restricted to below-floor records and excludes product and campaign labels, related records with token evidence, and repeat launch identities found in the sealed data. The representative uses its own TVL. The eligibility tab displays the decisions and links them to related snapshot slugs. Parent identifiers are absent from the sealed fields.
+
+## Decision desk experiment
+
+The dashboard and grader use the same coefficient evaluator in `dashboard/engine.js`. The browser recomputes ranks, point valuations and peer bands from snapshot inputs and fitted coefficients. The eligibility ledger reconciles every snapshot slug, including excluded and token-recorded protocols. Ranked coverage stays conservative, with related products and above-floor omissions available for inspection in the ledger.
+
+The additional age-cohort assessment reserves the newest dated quarter of protocol families and fits and calibrates on older dated families. It is a cross-sectional transfer stress test using current prices. Ablations and a deterministic hash placebo show how unstable individual effects can be in a small newer cohort. No result from that cohort chooses or tunes the deployed formula.
+
+The farming workbench allows changes to capital, gas, price friction, reward, hourly time and capital carry. These are user-supplied scenarios without live quotes or eligibility guarantees. The defaults assign zero rewards. Compare two protocols simultaneously and keep the official implied-cap rank separate from the economic scenarios.

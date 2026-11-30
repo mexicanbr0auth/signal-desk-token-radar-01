@@ -66,11 +66,16 @@ export function screenCandidates(snapshot: Snapshot) {
       if (!prior) representatives.set(group, p);
       continue;
     }
-    if (tokenEvidence(p) || versions.test(p.name) || exchangeNames.test(p.name)) continue;
-    if (related && protocols.has(related) && tokenEvidence(protocols.get(related)!)) {
+    if (tokenEvidence(p)) continue;
+    if (versions.test(p.name)) {
+      records.push({ slug: p.slug, reason: 'Version marker in the sealed protocol name: ' + p.name });
+    } else if (exchangeNames.test(p.name)) {
+      records.push({ slug: p.slug, reason: 'Exchange-brand prefix in the sealed protocol name: ' + p.name });
+    } else if (related && protocols.has(related) && tokenEvidence(protocols.get(related)!)) {
       records.push({ slug: p.slug, reason: 'Token evidence on a related snapshot record', related });
     } else if (excludedCategories.has(p.category ?? '') || productNames.test(p.name)) {
-      records.push({ slug: p.slug, reason: 'Product or campaign outside the expansion policy' });
+      records.push({ slug: p.slug, reason: excludedCategories.has(p.category ?? '') ?
+        'Product classification in the sealed category: ' + p.category : 'Product or campaign marker in the sealed name: ' + p.name });
     } else if (p.tvl_usd >= snapshot.floor_usd) {
       records.push({ slug: p.slug, reason: 'Above the floor and absent from the official watchlist' });
     } else if (prior) {

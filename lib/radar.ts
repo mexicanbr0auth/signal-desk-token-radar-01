@@ -1,3 +1,4 @@
+import engine from '../dashboard/engine.js';
 import { age, valuation } from './model.ts';
 import type { Protocol, Snapshot } from './model.ts';
 
@@ -7,7 +8,8 @@ function action(p: Protocol) {
   const category = p.category ?? '';
   if (/Basis/i.test(category)) return 'Model the spot and hedge legs on paper. Stress funding reversal, margin needs and a delayed unwind before marking net results.';
   if (/Prediction Market/i.test(category)) return 'Replay an order and cancellation on paper. Check settlement rules, resolution source, quote depth and whether a simulated exit fills.';
-  if (/Curator|Allocator|Yield|CeDeFi/i.test(category)) return 'Rehearse a vault deposit and full redemption. Record asset exposure, manager, share price, fees and withdrawal queue.';
+  if (/Curator/i.test(category)) return 'Choose one documented curated vault. Replay share issuance and redemption, inspect collateral and curator permissions, and check the withdrawal queue before the entry scenario.';
+  if (/Allocator|Yield|CeDeFi/i.test(category)) return 'Rehearse a vault deposit and full redemption. Record asset exposure, manager, share price, fees and withdrawal queue.';
   if (/Lending|Collateral|CDP/i.test(category)) return 'Rehearse supplying an eligible asset and withdrawing it. Keep borrowing, leverage and liquidation exposure at zero.';
   if (/Dex|Deriv/i.test(category)) return 'Replay a small spot swap and its unwind in a local simulator. Record price impact, fees and route. Skip leverage and LP exposure.';
   if (/RWA|Insurance/i.test(category)) return 'Trace eligibility, underlying exposure, custody and redemption terms on paper. End the exercise if terms are gated or unclear.';
@@ -17,23 +19,36 @@ function action(p: Protocol) {
 }
 
 function farm(p: Protocol, days: number | null) {
-  const chain = p.chains.length ? p.chains.join(' / ') : 'Network unreported';
-  const principal = 250;
-  const hold = days !== null && days < 180 ? 7 : 14;
-  const fee = p.chains.includes('Ethereum') ? 20 : 6;
+  const category = p.category ?? '';
+  const network = p.chains.find(chain => chain !== 'Ethereum') ?? p.chains[0] ?? 'Network unreported';
+  const trade = /Dex|Deriv|Basis|Market$/i.test(category);
+  const gated = /RWA|Insurance|Staking|Restaking|Wrapper/i.test(category);
+  const hold = trade || (days !== null && days < 180) ? 7 : 14;
+  const plan = {
+    network, principal: trade ? 200 : 300, hold,
+    entry: network === 'Ethereum' ? 7 : 2,
+    exit: network === 'Ethereum' ? 10 : 3,
+    frictionBps: trade ? 90 : gated ? 45 : 25,
+    minutes: gated ? 85 : trade ? 70 : 55,
+    risk: gated ? 'Gating, redemption delays, underlying liquidity' :
+      trade ? 'Liquidity, price impact and failed unwind' : 'Smart contract exposure, exit liquidity and asset quality',
+  };
+  const economics = engine.costs(plan);
   const steps = [
-    'Day 0 · Verify the official app, contracts, supported assets, permissions and an exit route for ' + p.name + '. Snapshot networks: ' + chain + '.',
-    'Day 0 · ' + action(p) + ' Use a virtual $' + principal + ' position and $' + fee + ' round-trip fee allowance.',
-    'Days 1–' + hold + ' · Log daily position marks, fee changes and exit availability. Stop if the marked loss reaches 5%, fees breach the allowance or the exit is unclear.',
-    'Day ' + hold + ' · Simulate a full unwind and record net proceeds. At this fee allowance, gross performance must reach ' +
-      (100 * fee / principal).toFixed(1) + '% to break even. Use $0 rewards in the scenario.',
+    'Day 0 · Confirm the official app and issuer for ' + p.name + ', verify that the action and exit exist on ' + network + ', and record any eligibility restrictions. Stop if any check fails.',
+    'Day 0 · ' + action(p) + ' Start only in simulation with $' + plan.principal + ' in virtual capital.',
+    'Entry · Budget $' + plan.entry + ' to enter and reserve $' + plan.exit + ' to close. Apply a round-trip ' + plan.frictionBps + ' bp trading/slippage allowance. These are scenario inputs.',
+    'Day 1 · Record the asset, route, entry mark and fee assumptions. Track the position and hold no more than ' + hold + ' days in this scenario.',
+    'Midpoint · Review ' + plan.risk.toLowerCase() + '. End the exercise at a 5% marked loss, a blocked exit or execution costs above budget.',
+    'Day ' + hold + ' · Rehearse the full exit, document friction and compare gross proceeds with execution, carry and ' + plan.minutes + ' minutes of modeled effort.',
+    'Review · Gross proceeds must cover $' + economics.total.toFixed(2) + ' in total costs at default inputs. Record zero token rewards unless independently documented.',
   ];
-  return { steps, principal, hold, fee, scenarios: [-0.05, 0, 0.05].map(move => Math.round((principal * move - fee) * 100) / 100) };
+  return { ...plan, ...economics, steps };
 }
 
 export function buildRadar(snapshot: Snapshot) {
   const watch = new Set(snapshot.watchlist);
-  const { validation, estimate } = valuation(snapshot);
+  const { validation, estimate, spec } = valuation(snapshot);
   const screening = screenCandidates(snapshot);
   const rows = screening.retained.map(p => {
     const days = age(p, snapshot.as_of);
@@ -42,7 +57,7 @@ export function buildRadar(snapshot: Snapshot) {
       slug: p.slug, name: p.name, category: p.category ?? 'Unclassified', chains: p.chains,
       watch: watch.has(p.slug), identity: screening.identity(p), tvl: p.tvl_usd, growth: p.change_7d, days,
       ...estimate(p), farm_steps: simulation.steps,
-      simulation: { principal: simulation.principal, hold: simulation.hold, fee: simulation.fee, scenarios: simulation.scenarios },
+      simulation,
     };
   }).sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug, 'en'))
     .map((row, index) => ({ ...row, rank: index + 1 }));
@@ -51,5 +66,22 @@ export function buildRadar(snapshot: Snapshot) {
   }
   const live = snapshot.protocols.filter(tokenEvidence).sort((a, b) => (b.mcap_usd ?? -1) - (a.mcap_usd ?? -1))
     .map(p => ({ name: p.name, slug: p.slug, category: p.category ?? 'Unclassified', cap: p.mcap_usd, tvl: p.tvl_usd }));
-  return { asOf: snapshot.as_of, floor: snapshot.floor_usd, watchlist: watch.size, rows, live, validation, screening: screening.records };
+  const ranked = new Map(rows.map(row => [row.slug, row]));
+  const rejected = new Map(screening.records.map(row => [row.slug, row]));
+  const ledger = snapshot.protocols.map(p => {
+    const rank = ranked.get(p.slug);
+    const excluded = rejected.get(p.slug);
+    const recorded = tokenEvidence(p);
+    const lane = rank ? rank.watch ? 'Watchlist' : 'Ranked expansion' : recorded ? 'Recorded token' : 'Set aside';
+    const reason = rank ? rank.identity.note : recorded ? [
+      p.symbol && 'symbol ' + p.symbol, p.gecko_id && 'CoinGecko ' + p.gecko_id,
+      (p.mcap_usd ?? 0) > 0 ? 'positive market cap' : 'no positive cap in snapshot',
+    ].filter(Boolean).join(' · ') : excluded?.reason;
+    if (!reason) throw new Error('Missing eligibility evidence for ' + p.slug);
+    return {
+      slug: p.slug, name: p.name, category: p.category ?? 'Unclassified', chains: p.chains,
+      lane, reason, related: excluded?.related ?? null, rank: rank?.rank ?? null, tvl: p.tvl_usd,
+    };
+  });
+  return { spec, ledger, asOf: snapshot.as_of, floor: snapshot.floor_usd, watchlist: watch.size, rows, live, validation, screening: screening.records };
 }

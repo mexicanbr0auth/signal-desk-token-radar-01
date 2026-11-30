@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildRadar } from './lib/radar.ts';
+import engine from './dashboard/engine.js';
 import { buildDossier } from './vendor/makefun-board.ts';
 import type { Snapshot } from './lib/model.ts';
 
@@ -37,7 +38,14 @@ const input = option('input', '/input');
 const output = option('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 const snapshot = loadSnapshot(input.endsWith('.json') ? input : join(input, 'snapshot.json'));
 const radar = buildRadar(snapshot);
+if (radar.ledger.length !== snapshot.protocols.length || new Set(radar.ledger.map(row => row.slug)).size !== snapshot.protocols.length) {
+  throw new Error('The eligibility ledger must account for each sealed protocol exactly once');
+}
 for (const row of radar.rows) {
+  const recomputed = engine.price(radar.spec, row);
+  if (recomputed.implied_value_usd !== row.implied_value_usd || recomputed.low !== row.low || recomputed.high !== row.high) {
+    throw new Error('The shared estimator disagrees with the official board: ' + row.slug);
+  }
   if (!Number.isSafeInteger(row.implied_value_usd) || row.implied_value_usd < 1
     || row.farm_steps.some(step => step.trim().length < 20 || step.trim().length > 600)) {
     throw new Error('Gate-incompatible output row: ' + row.slug);

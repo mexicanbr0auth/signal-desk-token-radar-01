@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import engine from '../dashboard/engine.js';
 
 export type Protocol = {
   slug: string; name: string; category: string | null; chains: string[];
@@ -8,9 +9,12 @@ export type Protocol = {
 
 export type Snapshot = { as_of: string; watchlist: string[]; protocols: Protocol[]; floor_usd: number };
 
-type Observation = { group: string; category: string; x: number[]; y: number };
-type Predictor = (row: Observation) => number;
-const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+type Observation = { group: string; category: string; x: number[]; y: number; days: number | null };
+type Spec = { categories: string[]; beta: number[]; width: number };
+type Fit = { predict: (row: Observation) => number; spec: Spec };
+function fitWithSpec(spec: Spec): Fit {
+  return { spec, predict: row => engine.predict(spec, row) };
+}
 
 function median(values: number[]) {
   if (!values.length) return 0;
@@ -42,14 +46,8 @@ function observe(p: Protocol, asOf: string): Observation {
   return {
     group: family(p),
     category: p.category ?? 'Unclassified',
-    x: [
-      1,
-      Math.log(p.tvl_usd / 5e7) / 2,
-      Math.asinh(clamp(p.change_7d ?? 0, -90, 120) / 20),
-      Math.log1p((days ?? 365) / 365) - Math.log(2),
-      Number(p.change_7d === null),
-      Number(days === null),
-    ],
+    x: engine.features(p.tvl_usd, p.change_7d, days),
+    days,
     y: Math.log((p.mcap_usd ?? p.tvl_usd) / p.tvl_usd),
   };
 }
@@ -68,24 +66,26 @@ function solve(matrix: number[][], target: number[]) {
   return augmented.map(row => row[target.length]);
 }
 
-function fit(train: Observation[], model: string): Predictor {
+function fit(train: Observation[], model: string): Fit {
   const center = median(train.map(row => row.y));
-  if (model === 'Global median multiple') return () => center;
+  const width = train[0]?.x.length ?? 6;
+  const constant = [center, ...Array(width - 1).fill(0)];
+  if (model === 'Global median multiple') return fitWithSpec({ categories: [], beta: constant, width });
   const categories = [...new Set(train.map(row => row.category))].sort();
   if (model === 'Shrunk category median') {
     const effects = new Map(categories.map(category => {
       const sample = train.filter(row => row.category === category);
       return [category, sample.length / (sample.length + 10) * (median(sample.map(row => row.y)) - center)];
     }));
-    return row => center + (effects.get(row.category) ?? 0);
+    return fitWithSpec({ categories, beta: [...constant, ...categories.map(category => effects.get(category)!)], width });
   }
   const features = (row: Observation) => [...row.x, ...categories.map(category => Number(category === row.category))];
   const design = train.map(features);
-  const dimension = 6 + categories.length;
+  const dimension = width + categories.length;
   let beta = [center, ...Array(dimension - 1).fill(0)];
   for (let iteration = 0; iteration < 14; iteration++) {
     const gram = Array.from({ length: dimension }, (_, j) =>
-      Array.from({ length: dimension }, (_, k) => j === k ? (j === 0 ? 0.001 : j < 6 ? 6 : 14) : 0));
+      Array.from({ length: dimension }, (_, k) => j === k ? (j === 0 ? 0.001 : j < width ? 6 : 14) : 0));
     const target = Array(dimension).fill(0);
     design.forEach((x, index) => {
       const error = train[index].y - x.reduce((sum, value, j) => sum + value * beta[j], 0);
@@ -97,7 +97,7 @@ function fit(train: Observation[], model: string): Predictor {
     });
     beta = solve(gram, target);
   }
-  return row => features(row).reduce((sum, value, index) => sum + value * beta[index], 0);
+  return fitWithSpec({ categories, beta, width });
 }
 
 const models = ['Global median multiple', 'Shrunk category median', 'Huber ridge'];
@@ -111,7 +111,7 @@ function select(train: Observation[]) {
       const held = (row: Observation) => assigned(row) === fold;
       const fitting = train.filter(row => !held(row));
       if (!fitting.length) continue;
-      const predict = fit(fitting, model);
+      const { predict } = fit(fitting, model);
       errors.push(...train.filter(held).map(row => Math.abs(row.y - predict(row))));
     }
     return { model, mae: mean(errors) };
@@ -125,7 +125,7 @@ function calibrate(sample: Observation[], salt: string) {
   const train = sample.filter(row => !held(row));
   const calibration = sample.filter(held);
   const model = select(train);
-  const predict = fit(train, model);
+  const { predict, spec } = fit(train, model);
   // Use the maximum residual per family as the conformal unit.
   const groupErrors = new Map<string, number>();
   for (const row of calibration) {
@@ -134,7 +134,7 @@ function calibrate(sample: Observation[], salt: string) {
   }
   const errors = [...groupErrors.values()].sort((a, b) => a - b);
   const index = Math.ceil((errors.length + 1) * 0.8) - 1;
-  return { model, predict, radius: errors[index] ?? null, fitCount: train.length, calibrationCount: errors.length, train };
+  return { model, predict, spec, radius: errors[index] ?? null, fitCount: train.length, calibrationCount: errors.length, train };
 }
 
 function evaluate(sample: Observation[], seed: string) {
@@ -150,7 +150,7 @@ function evaluate(sample: Observation[], seed: string) {
       const held = (row: Observation) => assigned(row) === fold;
       const train = sample.filter(row => !held(row));
       const fitted = calibrate(train, seed + ':calibration:' + fold);
-      const naive = fit(train, models[0]);
+      const { predict: naive } = fit(train, models[0]);
       const test = sample.filter(held);
       let covered = 0;
       for (const row of test) {
@@ -175,6 +175,47 @@ function evaluate(sample: Observation[], seed: string) {
   };
 }
 
+function ageTransfer(sample: Observation[]) {
+  const ages = new Map<string, number | null>();
+  for (const row of sample) {
+    const current = ages.get(row.group) ?? row.days;
+    ages.set(row.group, row.days === null || ages.get(row.group) === null ? null : Math.max(current!, row.days));
+  }
+  const ordered = [...ages].filter((entry): entry is [string, number] => entry[1] !== null)
+    .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  if (ordered.length < 20) return null;
+  const boundary = ordered[Math.ceil(ordered.length / 4) - 1][1];
+  const newer = new Set(ordered.filter(([, days]) => days <= boundary).map(([group]) => group));
+  const test = sample.filter(row => newer.has(row.group));
+  const training = sample.filter(row => ages.get(row.group) !== null && !newer.has(row.group));
+  if (training.length < 12) return null;
+  const base = calibrate(training, 'age-transfer-calibration');
+  const evaluate = (name: string, prediction: (row: Observation) => number) => {
+    const errors = test.map(row => Math.abs(row.y - prediction(row)));
+    return { name, mae: mean(errors), medianFactor: Math.exp(median(errors)) };
+  };
+  const probes: [string, (row: Observation) => Observation][] = [
+    ['Huber, all terms', row => row],
+    ['Remove TVL size', row => ({ ...row, x: row.x.map((x, i) => i === 1 ? 0 : x) })],
+    ['Remove 7d momentum', row => ({ ...row, x: row.x.map((x, i) => i === 2 || i === 4 ? 0 : x) })],
+    ['Remove tracking age', row => ({ ...row, x: row.x.map((x, i) => i === 3 || i === 5 ? 0 : x) })],
+    ['Remove category', row => ({ ...row, category: 'All protocols' })],
+    ['Add hash placebo', row => ({ ...row, x: [...row.x, createHash('sha256').update('placebo:' + row.group).digest().readUInt32BE() / 2147483648 - 1] })],
+  ];
+  const experiments = probes.map(([name, transform]) => {
+    const { predict } = fit(base.train.map(transform), 'Huber ridge');
+    return evaluate(name, row => predict(transform(row)));
+  });
+  return {
+    training: training.length, fitting: base.fitCount, calibration: base.calibrationCount,
+    tested: test.length, boundaryDays: boundary, model: base.model,
+    selected: evaluate(base.model, base.predict),
+    baseline: evaluate(models[0], fit(base.train, models[0]).predict),
+    coverage: base.radius === null ? null : mean(test.map(row => Number(Math.abs(row.y - base.predict(row)) <= base.radius!))),
+    experiments,
+  };
+}
+
 export function valuation(snapshot: Snapshot) {
   const peers = snapshot.protocols.filter(p => p.tvl_usd > 0 && (p.mcap_usd ?? 0) > 0 &&
     (p.symbol || p.gecko_id) && !['CEX', 'Canonical Bridge', 'Stablecoin Wrapper'].includes(p.category ?? ''));
@@ -187,11 +228,18 @@ export function valuation(snapshot: Snapshot) {
     peers: sample.length, ...primary, sensitivity, model: final.model,
     fitting: final.fitCount, calibrationFamilies: final.calibrationCount,
     finalFactor: final.radius === null ? null : Math.exp(final.radius),
+    transfer: ageTransfer(sample),
   };
-  const usd = (logMultiple: number, tvl: number) => clamp(Math.round(Math.exp(logMultiple) * tvl), 1, 1e14);
+  const spec = { ...final.spec, radius: final.radius };
   function estimate(p: Protocol) {
     const row = observe(p, snapshot.as_of);
-    const point = final.predict(row);
+    const quote = engine.price(spec, { tvl: p.tvl_usd, growth: p.change_7d, days: row.days, category: row.category });
+    const fitGroups = new Set(final.train.map(peer => peer.group));
+    const comparables = peers.filter(peer => fitGroups.has(family(peer))).map(peer => ({
+      slug: peer.slug, name: peer.name, category: peer.category ?? 'Unclassified', tvl: peer.tvl_usd,
+      cap: peer.mcap_usd!, distance: Math.abs(Math.log(peer.tvl_usd / p.tvl_usd)),
+    })).sort((a, b) => Number(b.category === row.category) - Number(a.category === row.category) ||
+      a.distance - b.distance || a.slug.localeCompare(b.slug, 'en')).slice(0, 4);
     const categoryPeers = final.train.filter(peer => peer.category === row.category).length;
     const sizes = final.train.map(peer => peer.x[1]);
     const reference = { ...row, category: '', x: [1, 0, 0, 0, 0, 0] };
@@ -201,9 +249,7 @@ export function valuation(snapshot: Snapshot) {
     const factors = [reference, sizeOnly, sizeAndMomentum, beforeCategory, row]
       .map(candidate => final.predict(candidate));
     return {
-      implied_value_usd: usd(point, p.tvl_usd),
-      low: final.radius === null ? null : usd(point - final.radius, p.tvl_usd),
-      high: final.radius === null ? null : usd(point + final.radius, p.tvl_usd),
+      ...quote,
       factors: {
         reference: Math.exp(factors[0]),
         size: Math.exp(factors[1] - factors[0]),
@@ -211,9 +257,9 @@ export function valuation(snapshot: Snapshot) {
         tracking: Math.exp(factors[3] - factors[2]),
         category: Math.exp(factors[4] - factors[3]),
       },
-      categoryPeers,
+      comparables, categoryPeers,
       sizeOutside: row.x[1] < Math.min(...sizes) || row.x[1] > Math.max(...sizes),
     };
   }
-  return { validation, estimate };
+  return { validation, estimate, spec };
 }
