@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal Desk · Token Launch Radar</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="../data.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="brand"><span class="mark" aria-hidden="true">◈</span> SIGNAL DESK</div><div class="stamp"><i></i> SEALED SNAPSHOT <time id="date"></time></div></header>
+<main>
+<section class="hero">
+  <div><p class="eyebrow">MARKET INTELLIGENCE / DEFI</p><h1>Token launch radar<span>.</span></h1><p class="intro">Conditional token valuations and simulated farming plans for protocols with no token recorded.</p></div>
+  <div class="telemetry" aria-hidden="true"><span></span><span></span><span></span><b></b></div>
+</section>
+<section class="metrics" aria-label="Snapshot metrics">
+  <div><p>RANKED PROTOCOLS</p><strong id="ranked"></strong><small>Candidate universe</small></div>
+  <div><p>WATCHLIST COVERAGE</p><strong id="watch"></strong><small id="floor"></small></div>
+  <div><p>HELD-OUT LOG ERROR</p><strong id="mae"></strong><small id="baseline"></small></div>
+  <div><p>HELD-OUT BAND COVERAGE</p><strong id="coverage"></strong><small id="target"></small></div>
+</section>
+<nav aria-label="Radar views"><button data-view="board" aria-pressed="true">Ranked board</button><button data-view="live" aria-pressed="false">Recorded tokens</button><button data-view="method" aria-pressed="false">Model & validation</button></nav>
+<section id="board">
+  <div class="controls">
+    <label class="search">Search<input id="search" type="search" placeholder="Protocol, category or chain"></label>
+    <label>Category<select id="category"><option value="">All categories</option></select></label>
+    <label>Network<select id="chain"><option value="">All networks</option></select></label>
+    <label>Universe<select id="universe"><option value="">All candidates</option><option value="watch">Watchlist</option><option value="expanded">Expanded universe</option></select></label>
+    <button id="clear" class="outline">Reset</button>
+  </div>
+  <div class="tabletop"><div><h2>Candidate board</h2><p id="result" aria-live="polite"></p></div><span class="legend"><i></i> 80% nominal peer band · USD</span></div>
+  <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col"><button data-sort="name">Protocol</button></th><th scope="col"><button data-sort="implied_value_usd">Implied cap</button></th><th scope="col">Peer band</th><th scope="col"><button data-sort="tvl">TVL</button></th><th scope="col"><button data-sort="growth">7d TVL</button></th><th scope="col">Peer support</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <div class="pager"><button id="prev" class="outline">Previous</button><span id="page"></span><button id="next" class="outline">Next</button></div>
+</section>
+<section id="live" hidden><div class="tabletop"><div><h2>Recorded tokens</h2><p>Snapshot market caps · excluded from candidate ranking</p></div></div><div class="table-scroll"><table><thead><tr><th>Protocol</th><th>Category</th><th>Market cap</th><th>TVL</th></tr></thead><tbody id="liveRows"></tbody></table></div></section>
+<section id="method" class="method" hidden>
+  <h2>Model & validation</h2><p id="summary"></p>
+  <div class="method-grid">
+    <article><h3>What the estimate measures</h3><p>TVL × exp(predicted log market-cap / TVL). The peer set contains protocols with a recorded token and positive market cap, excluding exchanges, canonical bridges and stablecoin wrappers. Estimates assume the snapshot profile persists at a hypothetical launch. Launch timing, fully diluted valuation, token supply and airdrop eligibility are outside the model.</p></article>
+    <article><h3>How the model is selected</h3><p>Four grouped folds compare a global median multiple, a shrunk category median and Huber ridge on mean absolute log error. Ridge uses log TVL, compressed 7-day TVL change, time since first tracking, category and missingness flags. Category effects are regularized toward the global fit. Family groups use CoinGecko ID or normalized names when absent.</p></article>
+    <article><h3>How the band is calibrated</h3><p>Separate calibration families supply maximum absolute log residuals per family. The finite-sample 80% split-conformal quantile is applied symmetrically on the log scale. The coverage target assumes comparable families and exchangeability. Sparse categories and out-of-range TVL indicate weak transfer support.</p></article>
+    <article><h3>What the holdout measured</h3><p>Five outer folds hold out whole families before model selection and calibration. Coverage is reported per held-out peer. The single DefiLlama snapshot allows a cross-sectional test on observed tokens. It cannot validate historical launch valuations, measure future coverage or resolve missing token records and selection bias.</p></article>
+  </div>
+</section>
+<footer>DefiLlama sealed snapshot · USD · Offline · Paper simulations only</footer>
+</main>
+<dialog id="detail" aria-labelledby="detailTitle"><div id="detailBody"></div></dialog>
+</body>
+</html>
