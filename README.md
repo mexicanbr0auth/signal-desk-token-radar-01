@@ -37,3 +37,9 @@ The dashboard and grader use the same coefficient evaluator in `dashboard/engine
 The additional age-cohort assessment reserves the newest dated quarter of protocol families and fits and calibrates on older dated families. It is a cross-sectional transfer stress test using current prices. Ablations and a deterministic hash placebo show how unstable individual effects can be in a small newer cohort. No result from that cohort chooses or tunes the deployed formula.
 
 The farming workbench allows changes to capital, gas, price friction, reward, hourly time and capital carry. These are user-supplied scenarios without live quotes or eligibility guarantees. The defaults assign zero rewards. Compare two protocols simultaneously and keep the official implied-cap rank separate from the economic scenarios.
+
+## Evidence desk experiment
+
+The eligibility ledger exposes individual source fields, 40/40 watchlist coverage and the records excluded because parent information is missing. No record with an unresolved identity was added to the official ranking. The offline notebook supports persistent pins and favorites, portable shortlist JSON, and CSV or JSON export of the filtered and sorted board. The comparison workbench runs up to four candidates under one capital, reward and TVL scenario.
+
+The paired nested test adds a regularized nonlinear size curve and category-support conformal normalization as candidates. Model and interval selection stay within training, and a separate calibration sample supplies the nominal 80% quantile. The panel reports both successes and losses against the incumbent, including interval score.

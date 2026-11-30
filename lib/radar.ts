@@ -72,6 +72,7 @@ export function buildRadar(snapshot: Snapshot) {
     const rank = ranked.get(p.slug);
     const excluded = rejected.get(p.slug);
     const recorded = tokenEvidence(p);
+    const missingParent = excluded?.reason === 'Above the floor and absent from the official watchlist';
     const lane = rank ? rank.watch ? 'Watchlist' : 'Ranked expansion' : recorded ? 'Recorded token' : 'Set aside';
     const reason = rank ? rank.identity.note : recorded ? [
       p.symbol && 'symbol ' + p.symbol, p.gecko_id && 'CoinGecko ' + p.gecko_id,
@@ -80,7 +81,14 @@ export function buildRadar(snapshot: Snapshot) {
     if (!reason) throw new Error('Missing eligibility evidence for ' + p.slug);
     return {
       slug: p.slug, name: p.name, category: p.category ?? 'Unclassified', chains: p.chains,
-      lane, reason, related: excluded?.related ?? null, rank: rank?.rank ?? null, tvl: p.tvl_usd,
+      lane, reason,
+      evidence: {
+        watchlist: watch.has(p.slug), tvl_usd: p.tvl_usd,
+        ticker: p.symbol, gecko: p.gecko_id, marketCap: p.mcap_usd,
+        category: p.category ?? 'Unclassified', listedAt: p.listed_at,
+        missingParent,
+      },
+      related: excluded?.related ?? null, rank: rank?.rank ?? null, tvl: p.tvl_usd,
     };
   });
   return { spec, ledger, asOf: snapshot.as_of, floor: snapshot.floor_usd, watchlist: watch.size, rows, live, validation, screening: screening.records };

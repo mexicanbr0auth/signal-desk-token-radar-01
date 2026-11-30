@@ -57,3 +57,13 @@ dialog{width:min(1020px,calc(100vw - 28px));max-height:calc(100dvh - 34px);backg
 .board-scenario input{width:74px;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:5px 6px;color:var(--text)}
 .board-scenario .legend{margin-left:9px}
 @media(max-width:520px){.board-scenario{width:100%;justify-content:space-between}.tabletop{flex-wrap:wrap}}
+
+.notebook-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 10px;color:var(--muted);font-size:12px}
+.notebook-bar .outline{height:29px;padding:0 8px;font-size:12px}
+.notebook-bar [aria-pressed=true],.row-actions [aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.import-label{cursor:pointer;border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:var(--panel)}
+.import-label input{width:100px;font-size:11px;margin-left:6px}
+.page-size select{margin-left:5px;background:var(--panel);border:1px solid var(--line);color:var(--text)}
+.row-actions{display:inline-flex;gap:3px;margin-left:5px}
+.row-actions button{background:var(--bg);border:1px solid var(--line);color:var(--muted);border-radius:4px;font-size:10px;padding:2px 4px;line-height:1}
+@media(max-width:520px){.notebook-bar{gap:5px}#notebookStatus{flex-basis:100%}}

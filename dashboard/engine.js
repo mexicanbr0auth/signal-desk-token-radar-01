@@ -14,19 +14,29 @@
     ];
   }
 
+  function shape(x, curve) {
+    return curve ? [...x, Math.max(0, x[1]), Math.max(0, x[1] - 1)] : x;
+  }
+
+  function supportScale(count) {
+    return 0.8 + 0.5 / Math.sqrt(1 + count);
+  }
+
   function predict(spec, row) {
     const category = spec.categories.indexOf(row.category);
-    return row.x.reduce((sum, x, i) => sum + x * spec.beta[i], 0) +
+    return shape(row.x, spec.curve).reduce((sum, x, i) => sum + x * spec.beta[i], 0) +
       (category < 0 ? 0 : spec.beta[spec.width + category]);
   }
 
   function price(spec, input) {
     const point = predict(spec, { category: input.category, x: features(input.tvl, input.growth, input.days) });
+    const support = spec.support?.find(([name]) => name === input.category)?.[1] ?? 0;
+    const width = spec.radius === null ? null : spec.radius * (spec.normalized ? supportScale(support) : 1);
     const usd = value => clamp(Math.round(Math.exp(value) * input.tvl), 1, 1e14);
     return {
       implied_value_usd: usd(point),
-      low: spec.radius === null ? null : usd(point - spec.radius),
-      high: spec.radius === null ? null : usd(point + spec.radius),
+      low: width === null ? null : usd(point - width),
+      high: width === null ? null : usd(point + width),
     };
   }
 
@@ -47,7 +57,7 @@
       scenarios: [-0.05, 0, 0.05].map(mark => principal * mark + reward - total) };
   }
 
-  const api = { features, predict, price, costs };
+  const api = { features, shape, supportScale, predict, price, costs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SignalEngine = api;
 })(globalThis);

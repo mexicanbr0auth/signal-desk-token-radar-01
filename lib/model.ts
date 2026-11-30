@@ -10,7 +10,7 @@ export type Protocol = {
 export type Snapshot = { as_of: string; watchlist: string[]; protocols: Protocol[]; floor_usd: number };
 
 type Observation = { group: string; category: string; x: number[]; y: number; days: number | null };
-type Spec = { categories: string[]; beta: number[]; width: number };
+type Spec = { categories: string[]; beta: number[]; width: number; curve?: boolean };
 type Fit = { predict: (row: Observation) => number; spec: Spec };
 function fitWithSpec(spec: Spec): Fit {
   return { spec, predict: row => engine.predict(spec, row) };
@@ -68,7 +68,8 @@ function solve(matrix: number[][], target: number[]) {
 
 function fit(train: Observation[], model: string): Fit {
   const center = median(train.map(row => row.y));
-  const width = train[0]?.x.length ?? 6;
+  const curve = model === 'Huber size curve';
+  const width = (train[0]?.x.length ?? 6) + (curve ? 2 : 0);
   const constant = [center, ...Array(width - 1).fill(0)];
   if (model === 'Global median multiple') return fitWithSpec({ categories: [], beta: constant, width });
   const categories = [...new Set(train.map(row => row.category))].sort();
@@ -79,13 +80,13 @@ function fit(train: Observation[], model: string): Fit {
     }));
     return fitWithSpec({ categories, beta: [...constant, ...categories.map(category => effects.get(category)!)], width });
   }
-  const features = (row: Observation) => [...row.x, ...categories.map(category => Number(category === row.category))];
+  const features = (row: Observation) => [...engine.shape(row.x, curve), ...categories.map(category => Number(category === row.category))];
   const design = train.map(features);
   const dimension = width + categories.length;
   let beta = [center, ...Array(dimension - 1).fill(0)];
   for (let iteration = 0; iteration < 14; iteration++) {
     const gram = Array.from({ length: dimension }, (_, j) =>
-      Array.from({ length: dimension }, (_, k) => j === k ? (j === 0 ? 0.001 : j < width ? 6 : 14) : 0));
+      Array.from({ length: dimension }, (_, k) => j === k ? (j === 0 ? 0.001 : j < 6 ? 6 : j < width ? 30 : 14) : 0));
     const target = Array(dimension).fill(0);
     design.forEach((x, index) => {
       const error = train[index].y - x.reduce((sum, value, j) => sum + value * beta[j], 0);
@@ -97,15 +98,15 @@ function fit(train: Observation[], model: string): Fit {
     });
     beta = solve(gram, target);
   }
-  return fitWithSpec({ categories, beta, width });
+  return fitWithSpec({ categories, beta, width, curve });
 }
 
 const models = ['Global median multiple', 'Shrunk category median', 'Huber ridge'];
 const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 
-function select(train: Observation[]) {
+function select(train: Observation[], upgraded: boolean) {
   const assigned = partition(train, 'model-selection', 4);
-  const scores = models.map(model => {
+  const scores = (upgraded ? [...models, 'Huber size curve'] : models).map(model => {
     const errors: number[] = [];
     for (let fold = 0; fold < 4; fold++) {
       const held = (row: Observation) => assigned(row) === fold;
@@ -119,29 +120,73 @@ function select(train: Observation[]) {
   return scores.reduce((best, candidate) => (candidate.mae ?? Infinity) < (best.mae ?? Infinity) ? candidate : best).model;
 }
 
-function calibrate(sample: Observation[], salt: string) {
+function supportCounts(rows: Observation[]) {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.category, (counts.get(row.category) ?? 0) + 1);
+  return counts;
+}
+
+function intervalScale(row: Observation, support: Map<string, number>, normalized: boolean) {
+  return normalized ? engine.supportScale(support.get(row.category) ?? 0) : 1;
+}
+
+function radiusFor(rows: Observation[], predict: Fit['predict'], support: Map<string, number>, normalized: boolean) {
+  const errors = new Map<string, number>();
+  for (const row of rows) {
+    const error = Math.abs(row.y - predict(row)) / intervalScale(row, support, normalized);
+    errors.set(row.group, Math.max(errors.get(row.group) ?? 0, error));
+  }
+  const sorted = [...errors.values()].sort((a, b) => a - b);
+  return sorted[Math.ceil((sorted.length + 1) * 0.8) - 1] ?? null;
+}
+
+function intervalScore(error: number, radius: number) {
+  return 2 * radius + 10 * Math.max(0, error - radius);
+}
+
+function selectInterval(train: Observation[], model: string) {
+  if (train.length < 24) return false;
+  const assigned = partition(train, 'interval-design', 4);
+  const scores = [false, true].map(normalized => {
+    const losses: number[] = [];
+    for (let fold = 0; fold < 4; fold++) {
+      const calFold = (fold + 1) % 4;
+      const fitting = train.filter(row => assigned(row) !== fold && assigned(row) !== calFold);
+      const { predict } = fit(fitting, model);
+      const support = supportCounts(fitting);
+      const radius = radiusFor(train.filter(row => assigned(row) === calFold), predict, support, normalized);
+      if (radius === null) continue;
+      for (const row of train.filter(row => assigned(row) === fold)) {
+        losses.push(intervalScore(Math.abs(row.y - predict(row)), radius * intervalScale(row, support, normalized)));
+      }
+    }
+    return mean(losses) ?? Infinity;
+  });
+  return scores[1] < scores[0];
+}
+
+function calibrate(sample: Observation[], salt: string, upgraded = false) {
   const assigned = partition(sample, salt, 4);
   const held = (row: Observation) => assigned(row) === 0;
   const train = sample.filter(row => !held(row));
   const calibration = sample.filter(held);
-  const model = select(train);
+  const model = select(train, upgraded);
   const { predict, spec } = fit(train, model);
-  // Use the maximum residual per family as the conformal unit.
-  const groupErrors = new Map<string, number>();
-  for (const row of calibration) {
-    const error = Math.abs(row.y - predict(row));
-    groupErrors.set(row.group, Math.max(groupErrors.get(row.group) ?? 0, error));
-  }
-  const errors = [...groupErrors.values()].sort((a, b) => a - b);
-  const index = Math.ceil((errors.length + 1) * 0.8) - 1;
-  return { model, predict, spec, radius: errors[index] ?? null, fitCount: train.length, calibrationCount: errors.length, train };
+  const support = supportCounts(train);
+  const normalized = upgraded && selectInterval(train, model);
+  const radius = radiusFor(calibration, predict, support, normalized);
+  const width = (row: Observation) => radius === null ? null : radius * intervalScale(row, support, normalized);
+  return { model, predict, spec, radius, width, support, normalized,
+    fitCount: train.length, calibrationCount: new Set(calibration.map(row => row.group)).size, train };
 }
 
-function evaluate(sample: Observation[], seed: string) {
+function evaluate(sample: Observation[], seed: string, upgraded = false) {
   const errors: number[] = [];
   const baseline: number[] = [];
   const hits: number[] = [];
   const radii: number[] = [];
+  const intervalLoss: number[] = [];
+  const designs: string[] = [];
   const families = new Map<string, number>();
   const folds: { tested: number; covered: number; calibrationFamilies: number }[] = [];
   if (new Set(sample.map(row => row.group)).size >= 20) {
@@ -149,7 +194,8 @@ function evaluate(sample: Observation[], seed: string) {
     for (let fold = 0; fold < 5; fold++) {
       const held = (row: Observation) => assigned(row) === fold;
       const train = sample.filter(row => !held(row));
-      const fitted = calibrate(train, seed + ':calibration:' + fold);
+      const fitted = calibrate(train, seed + ':calibration:' + fold, upgraded);
+      designs.push(fitted.model + ' / ' + (fitted.normalized ? 'support-scaled' : 'symmetric'));
       const { predict: naive } = fit(train, models[0]);
       const test = sample.filter(held);
       let covered = 0;
@@ -157,11 +203,13 @@ function evaluate(sample: Observation[], seed: string) {
         const error = Math.abs(row.y - fitted.predict(row));
         errors.push(error);
         baseline.push(Math.abs(row.y - naive(row)));
-        if (fitted.radius === null) continue;
-        const hit = Number(error <= fitted.radius);
+        const width = fitted.width(row);
+        if (width === null) continue;
+        const hit = Number(error <= width);
+        intervalLoss.push(intervalScore(error, width));
         hits.push(hit);
         covered += hit;
-        radii.push(fitted.radius);
+        radii.push(width);
         families.set(row.group, Math.min(families.get(row.group) ?? 1, hit));
       }
       folds.push({ tested: test.length, covered, calibrationFamilies: fitted.calibrationCount });
@@ -170,7 +218,7 @@ function evaluate(sample: Observation[], seed: string) {
   return {
     tested: errors.length, intervalTested: hits.length, mae: mean(errors),
     baselineMae: mean(baseline), coverage: mean(hits),
-    familyCoverage: mean([...families.values()]), familiesTested: families.size,
+    intervalLoss: mean(intervalLoss), designs, familyCoverage: mean([...families.values()]), familiesTested: families.size,
     medianFactor: radii.length ? Math.exp(median(radii)) : null, folds,
   };
 }
@@ -220,17 +268,19 @@ export function valuation(snapshot: Snapshot) {
   const peers = snapshot.protocols.filter(p => p.tvl_usd > 0 && (p.mcap_usd ?? 0) > 0 &&
     (p.symbol || p.gecko_id) && !['CEX', 'Canonical Bridge', 'Stablecoin Wrapper'].includes(p.category ?? ''));
   const sample = peers.map(p => observe(p, snapshot.as_of));
-  const primary = evaluate(sample, 'audit-primary');
+  const incumbent = evaluate(sample, 'audit-primary');
+  const primary = evaluate(sample, 'audit-primary', true);
   const sensitivity = ['audit-1', 'audit-2', 'audit-3', 'audit-4', 'audit-5']
-    .map(seed => ({ seed, ...evaluate(sample, seed) }));
-  const final = calibrate(sample, 'deployment-calibration');
+    .map(seed => ({ seed, ...evaluate(sample, seed, true) }));
+  const final = calibrate(sample, 'deployment-calibration', true);
   const validation = {
-    peers: sample.length, ...primary, sensitivity, model: final.model,
+    peers: sample.length, ...primary, incumbent, sensitivity, model: final.model,
+    intervalDesign: final.normalized ? 'Category-support scaled' : 'Symmetric log residual',
     fitting: final.fitCount, calibrationFamilies: final.calibrationCount,
     finalFactor: final.radius === null ? null : Math.exp(final.radius),
     transfer: ageTransfer(sample),
   };
-  const spec = { ...final.spec, radius: final.radius };
+  const spec = { ...final.spec, radius: final.radius, normalized: final.normalized, support: [...final.support] };
   function estimate(p: Protocol) {
     const row = observe(p, snapshot.as_of);
     const quote = engine.price(spec, { tvl: p.tvl_usd, growth: p.change_7d, days: row.days, category: row.category });

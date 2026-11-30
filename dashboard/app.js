@@ -22,7 +22,10 @@ const band = row => row.low == null ? 'Unavailable' : usd(row.low) + ' – ' + u
 const peerNote = row => row.sizeOutside ? 'TVL extrapolation' : row.categoryPeers < 4 ? 'Sparse · ' + row.categoryPeers : row.categoryPeers + ' fit peers';
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const model = radar.validation;
-const pageSize = 8;
+let pageSize = 8;
+let visibleRows = [];
+let notebookView = '';
+const pins = new Set(), favorites = new Set();
 const filters = ['search', 'category', 'chain', 'universe', 'support'];
 let sort = 'implied_value_usd';
 let direction = -1;
@@ -46,6 +49,14 @@ laneCounts.forEach((count,index) => {
 select('laneCounts').after(composition);
 select('parity').classList.toggle('negative', !hasOneLane || matching !== radar.rows.length);
 const transfer = radar.validation.transfer;
+if (model.incumbent) {
+  const paired = document.createElement('p');
+  paired.textContent = 'Paired outer test · ' + model.tested + ' peers. Mean absolute log error ' + model.mae.toFixed(3) +
+    ' vs ' + model.incumbent.mae.toFixed(3) + ' incumbent. Band coverage ' + pct(model.coverage) + ' vs ' +
+    pct(model.incumbent.coverage) + '. Log interval score ' + model.intervalLoss.toFixed(3) + ' vs ' +
+    model.incumbent.intervalLoss.toFixed(3) + ' (lower is better). Deployed band: ' + model.intervalDesign + '.';
+  select('paired').append(paired);
+}
 if (transfer) {
   const summary = transfer.selected.mae.toFixed(3) + ' vs ' + transfer.baseline.mae.toFixed(3) +
     ' median multiple · ' + pct(transfer.coverage) + ' band coverage';
@@ -92,6 +103,7 @@ function render() {
   }
   const terms = query.trim().toLowerCase().split(/\s+/);
   const rows = radar.rows.filter(row =>
+    (!notebookView || (notebookView === 'pins' ? pins : favorites).has(row.slug)) &&
     (!category || row.category === category) && (!chain || row.chains.includes(chain)) &&
     (!universe || (universe === 'review' ? row.identity.status === 'Review identity' : row.watch === (universe === 'watch'))) &&
     (!support || (support === 'positive' ? row.netPerHour >= 0 :
@@ -102,12 +114,16 @@ function render() {
     const result = sort === 'name' ? a.name.localeCompare(b.name) : a[sort] - b[sort];
     return direction * result || a.rank - b.rank;
   });
+  visibleRows = rows;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   page = Math.min(page, pages - 1);
   select('result').textContent = rows.length + ' of ' + radar.rows.length + ' protocols · select a protocol for its valuation and plan';
   select('rows').innerHTML = rows.slice(page * pageSize, (page + 1) * pageSize).map(row =>
     '<tr><td class="number">' + String(row.rank).padStart(2,'0') + '</td><td><button class="protocol" data-rank="' + row.rank + '">' + escape(row.name) +
-    '</button>' + (row.watch ? '<span class="pill' + (row.identity.status === 'Review identity' ? ' review' : '') + '">' + (row.identity.status === 'Review identity' ? 'REVIEW' : 'WATCH') + '</span>' : '') + '<span class="protocol-meta">' + escape(row.category) +
+    '</button><span class="row-actions"><button data-list="pins" data-slug="' + escape(row.slug) +
+    '" aria-label="Pin ' + escape(row.name) + '" aria-pressed="' + pins.has(row.slug) + '">Pin</button>' +
+    '<button data-list="favorites" data-slug="' + escape(row.slug) + '" aria-label="Favorite ' + escape(row.name) +
+    '" aria-pressed="' + favorites.has(row.slug) + '">★</button></span>' + (row.watch ? '<span class="pill' + (row.identity.status === 'Review identity' ? ' review' : '') + '">' + (row.identity.status === 'Review identity' ? 'REVIEW' : 'WATCH') + '</span>' : '') + '<span class="protocol-meta">' + escape(row.category) +
     '</span></td><td class="number value">' + usd(row.implied_value_usd) + '</td><td class="number">' + band(row) + '</td><td class="number">' + usd(row.tvl) +
     '</td><td class="number ' + (row.growth > 0 ? 'positive' : row.growth < 0 ? 'negative' : '') + '">' + growth(row.growth) +
     '</td><td class="' + (row.categoryPeers < 4 || row.sizeOutside ? 'limited' : 'muted') + '">' + peerNote(row) + '</td><td class="number">' + dollars.format(row.farmCost) + '</td><td class="number ' + (row.netPerHour >= 0 ? 'positive' : 'negative') + '">' + dollars.format(row.netPerHour) + '</td></tr>'
@@ -212,11 +228,22 @@ document.querySelectorAll('[data-view]').forEach(button => button.addEventListen
 }));
 let ledgerMatches = [];
 const ledgerSize = 12;
+const unresolved = radar.ledger.filter(row => row.evidence.missingParent);
+select('parentSummary').textContent = unresolved.length +
+  ' otherwise plausible above-floor records are out of the official watchlist. The snapshot omits parent identifiers; they remain under review.';
+function evidenceOf(row) {
+  const e = row.evidence;
+  return [
+    'Watchlist ' + (e.watchlist ? 'yes' : 'no'), 'TVL ' + usd(e.tvl_usd),
+    'ticker ' + (e.ticker ?? '—'), 'CoinGecko ' + (e.gecko ?? '—'),
+    'market cap ' + usd(e.marketCap), 'tracked since ' + (e.listedAt ?? '—'),
+  ].join(' · ');
+}
 function renderLedger(rebuild) {
   if (rebuild) {
     const query = select('screenSearch').value.toLowerCase().trim();
     const lane = select('lane').value;
-    ledgerMatches = radar.ledger.filter(row => (!lane || row.lane === lane) &&
+    ledgerMatches = radar.ledger.filter(row => (!lane || (lane === 'parent' ? row.evidence.missingParent : row.lane === lane)) &&
       [row.slug, row.name, row.related ?? ''].some(value => value.toLowerCase().includes(query)));
     select('ledgerPage').replaceChildren(...Array.from({length: Math.max(1,Math.ceil(ledgerMatches.length / ledgerSize))},
       (_, index) => new Option(String(index + 1), String(index))));
@@ -225,32 +252,37 @@ function renderLedger(rebuild) {
   select('screenResults').innerHTML = ledgerMatches.slice(start,start+ledgerSize).map(row =>
     '<tr><td><strong>' + escape(row.name) + '</strong><small class="protocol-meta">' + escape(row.slug) + '</small></td><td>' +
     escape(row.lane) + '</td><td class="ledger-reason">' + escape(row.reason) + (row.related ? ' · Related: ' + escape(row.related) : '') +
-    '</td></tr>').join('') || '<tr><td colspan="3">No matching protocols.</td></tr>';
+    '<small class="protocol-meta">' + escape(evidenceOf(row)) + '</small></td></tr>').join('') || '<tr><td colspan="3">No matching protocols.</td></tr>';
   select('screenCount').textContent = ledgerMatches.length + ' of ' + radar.ledger.length + ' protocols';
 }
 for (const id of ['screenSearch','lane']) select(id).addEventListener('input', () => renderLedger(true));
 select('ledgerPage').addEventListener('input', () => renderLedger(false));
 renderLedger(true);
 
-for (const id of ['compareA','compareB']) {
+for (const id of ['compareA','compareB','compareC','compareD']) {
   for (const row of radar.rows) select(id).add(new Option('#' + row.rank + ' ' + row.name,row.slug));
 }
 select('compareB').selectedIndex = Math.min(1,radar.rows.length-1);
 function compare() {
-  const entries = ['compareA','compareB'].map(id => rowsBySlug.get(select(id).value));
-  const priceMax = Math.max(...entries.map(row => row.implied_value_usd));
+  const entries = [...new Set(['compareA','compareB','compareC','compareD'].map(id => select(id).value))]
+    .filter(Boolean).map(slug => {
+      const row = rowsBySlug.get(slug);
+      return { row, quote: engine.price(radar.spec,{...row,tvl:row.tvl * (1 + bounded('compareTvl') / 100)}) };
+    });
+  const priceMax = Math.max(1,...entries.map(({quote}) => quote.implied_value_usd));
   const reward = bounded('compareReward');
-  select('comparison').innerHTML = entries.map(row => {
-    const p = row.simulation, result = engine.costs(p,{reward});
+  const capital = bounded('compareCapital');
+  select('comparison').innerHTML = entries.map(({row,quote}) => {
+    const p = row.simulation, principal = capital || p.principal, result = engine.costs(p,{reward,principal});
     return '<article class="detail-panel"><p class="eyebrow">RANK ' + row.rank + ' · ' + escape(row.category) + '</p><h3>' +
-      escape(row.name) + '</h3><p class="price">' + usd(row.implied_value_usd) + '</p><div class="bar" aria-hidden="true"><span style="width:' +
-      (100*row.implied_value_usd/priceMax).toFixed(2) + '%"></span></div>' +
-      list([['Peer band',band(row)],['Evidence',peerNote(row)],['Network / horizon',p.network+' / '+p.hold+'d'],
-        ['Capital modeled',dollars.format(p.principal)],['All-in break-even',dollars.format(result.total)],['Flat-mark net',dollars.format(result.net)],
+      escape(row.name) + '</h3><p class="price">' + usd(quote.implied_value_usd) + '</p><div class="bar" aria-hidden="true"><span style="width:' +
+      (100*quote.implied_value_usd/priceMax).toFixed(2) + '%"></span></div>' +
+      list([['Peer band',band(quote)],['Evidence',peerNote(row)],['Network / horizon',p.network+' / '+p.hold+'d'],
+        ['Capital modeled',dollars.format(principal)],['All-in break-even',dollars.format(result.total)],['Flat-mark net',dollars.format(result.net)],
         ['Flat-mark net per hour',dollars.format(result.netPerHour)]]) + '<p class="notice">' + escape(p.risk) + '</p></article>';
   }).join('');
 }
-for (const id of ['compareA','compareB','compareReward']) select(id).addEventListener('input',compare);
+for (const id of ['compareA','compareB','compareC','compareD','compareReward','compareCapital','compareTvl']) select(id).addEventListener('input',compare);
 compare();
 
 select('liveRows').innerHTML = radar.live.map(row => '<tr><td>' + escape(row.name) + '</td><td>' + escape(row.category) +

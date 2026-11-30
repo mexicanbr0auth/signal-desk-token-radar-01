@@ -8,6 +8,7 @@
 <script defer src="../data.js"></script>
 <script defer src="engine.js"></script>
 <script defer src="app.js"></script>
+<script defer src="notebook.js"></script>
 </head>
 <body>
 <header><div class="brand"><span class="mark" aria-hidden="true">◈</span> SIGNAL DESK</div><div class="stamp"><i></i> SEALED SNAPSHOT <time id="date"></time></div></header>
@@ -32,6 +33,13 @@
     <label>Screen<select id="support"><option value="">All evidence</option><option value="supported">4+ fitted category peers</option><option value="sparse">Sparse category</option><option value="review">Identity needs review</option><option value="positive">Nonnegative net in scenario</option></select></label>
     <button id="clear" class="outline">Reset</button>
   </div>
+  <div class="notebook-bar">
+    <button id="pinsOnly" class="outline" aria-pressed="false">Pins</button><button id="favoritesOnly" class="outline" aria-pressed="false">Favorites</button>
+    <button id="comparePins" class="outline">Compare pins</button><button id="csv" class="outline">CSV</button><button id="json" class="outline">JSON</button>
+    <button id="saveNotebook" class="outline">Save shortlist</button><label class="import-label">Load shortlist<input id="loadNotebook" type="file" accept=".json,application/json"></label>
+    <label class="page-size">Rows<select id="pageSize"><option>8</option><option>25</option><option>50</option><option>All</option></select></label>
+    <span id="notebookStatus" aria-live="polite"></span>
+  </div>
   <div class="tabletop"><div><h2>Candidate board</h2><p id="result" aria-live="polite"></p></div><div class="board-scenario"><label for="boardReward">Gross reward scenario ($)</label><input id="boardReward" type="number" min="0" max="1000000" step="1" value="0"><span class="legend"><i></i> 80% nominal peer band</span></div></div>
   <div class="table-scroll"><table><thead><tr><th scope="col">Rank</th><th scope="col"><button data-sort="name">Protocol</button></th><th scope="col"><button data-sort="implied_value_usd">Implied cap</button></th><th scope="col">Peer band</th><th scope="col"><button data-sort="tvl">TVL</button></th><th scope="col"><button data-sort="growth">7d TVL</button></th><th scope="col"><button data-sort="categoryPeers">Fit peers</button></th><th scope="col"><button data-sort="farmCost">Break-even</button></th><th scope="col"><button data-sort="netPerHour">Net / hr</button></th></tr></thead><tbody id="rows"></tbody></table></div>
   <div class="pager"><button id="prev" class="outline">Previous</button><span id="page"></span><button id="next" class="outline">Next</button></div>
@@ -41,7 +49,10 @@
   <h2>Compare two protocols</h2><p>Compare conditional caps and farming costs at the same reward assumption.</p>
   <div class="comparison-controls">
     <label>First protocol<select id="compareA"></select></label><label>Second protocol<select id="compareB"></select></label>
+    <label>Third protocol<select id="compareC"><option value="">None</option></select></label><label>Fourth protocol<select id="compareD"><option value="">None</option></select></label>
     <label>Gross reward scenario ($)<input id="compareReward" type="number" value="0" min="0" max="1000000"></label>
+    <label>Common capital ($, 0 = plan size)<input id="compareCapital" type="number" value="0" min="0" max="1000000"></label>
+    <label>TVL shock (%)<input id="compareTvl" type="number" value="0" min="-90" max="500"></label>
   </div>
   <div id="comparison" aria-live="polite"></div>
 </section>
@@ -50,17 +61,17 @@
   <p>Every sealed snapshot protocol appears once. Above-floor omissions stay out of expansion. Related records use visible evidence because parent links are absent.</p>
   <div class="comparison-controls">
     <label>Search<input type="search" id="screenSearch" placeholder="Name, slug or related protocol"></label>
-    <label>Lane<select id="lane"><option value="">All lanes</option><option>Watchlist</option><option>Ranked expansion</option><option>Recorded token</option><option>Set aside</option></select></label>
+    <label>Lane<select id="lane"><option value="">All lanes</option><option>Watchlist</option><option>Ranked expansion</option><option>Recorded token</option><option>Set aside</option><option value="parent">Unresolved parent records</option></select></label>
     <label>Page<select id="ledgerPage"></select></label>
   </div>
-  <p id="screenCount" aria-live="polite"></p>
+  <p id="screenCount" aria-live="polite"></p><p id="parentSummary"></p>
   <div class="table-scroll"><table><thead><tr><th>Protocol</th><th>Lane</th><th>Snapshot evidence or decision</th></tr></thead><tbody id="screenResults"></tbody></table></div>
 </section>
 <section id="method" class="method" hidden>
-  <h2>Model & validation</h2><p id="summary"></p><p id="sensitivity"></p><div id="transfer"></div>
+  <h2>Model & validation</h2><p id="summary"></p><p id="sensitivity"></p><div id="paired"></div><div id="transfer"></div>
   <div class="method-grid">
     <article><h3>What the estimate measures</h3><p>TVL × exp(predicted log market-cap / TVL). The peer set contains protocols with a recorded token and positive market cap, excluding exchanges, canonical bridges and stablecoin wrappers. Estimates assume the snapshot profile persists at a hypothetical launch. Launch timing, fully diluted valuation, token supply and airdrop eligibility are outside the model.</p></article>
-    <article><h3>How the model is selected</h3><p>Four grouped folds compare a global median multiple, a shrunk category median and Huber ridge on mean absolute log error. Ridge uses log TVL, compressed 7-day TVL change, time since first tracking, category and missingness flags. Category effects are regularized toward the global fit. Family groups use CoinGecko ID or normalized names when absent.</p></article>
+    <article><h3>How the model is selected</h3><p>Four grouped folds compare a global median multiple, shrunk category median, Huber ridge and a regularized nonlinear size curve on mean absolute log error. Ridge uses log TVL, compressed 7-day TVL change, time since first tracking, category and missingness flags. Category effects are regularized toward the global fit. Family groups use CoinGecko ID or normalized names when absent.</p></article>
     <article><h3>How the band is calibrated</h3><p>Families are ordered by SHA-256 and assigned round-robin to balance fold sizes. Separate calibration families supply maximum absolute log residuals per family. The finite-sample 80% split-conformal quantile is applied symmetrically on the log scale. The coverage target assumes comparable families and exchangeability. Sparse categories and out-of-range TVL indicate weak transfer support.</p></article>
     <article><h3>What the holdout measured</h3><p>Five outer folds hold out whole families before model selection and calibration. Coverage is reported per held-out peer. The single DefiLlama snapshot allows a cross-sectional test on observed tokens. It cannot validate historical launch valuations, measure future coverage or resolve missing token records and selection bias.</p></article>
   </div>
